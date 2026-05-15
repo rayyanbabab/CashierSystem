@@ -6,29 +6,184 @@ import Button from "../ui/button/Button";
 import Input from "../form/input/InputField";
 import Label from "../form/Label";
 
+interface ProfilePayload {
+  name?: string;
+  email?: string;
+  role?: string;
+  phone?: string;
+  bio?: string;
+  social?: {
+    facebook?: string;
+    x?: string;
+    linkedin?: string;
+    instagram?: string;
+  };
+}
+
+const getApiUrl = () => {
+  const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+  if (!apiUrl) throw new Error("NEXT_PUBLIC_API_URL belum diatur");
+  return apiUrl;
+};
+
+const parseApiResponse = async (response: Response) => {
+  const contentType = response.headers.get("content-type") || "";
+  if (contentType.includes("application/json")) {
+    return response.json();
+  }
+  const text = await response.text();
+  const stripped = text.replace(/<[^>]*>/g, " ").trim();
+  return stripped || response.statusText;
+};
+
+const updateProfile = async (payload: ProfilePayload) => {
+  const token = localStorage.getItem("token");
+  if (!token) throw new Error("Token tidak ditemukan.");
+
+  const url = `${getApiUrl()}/api/profile`;
+  const headers = {
+    Accept: "application/json",
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${token}`,
+  };
+
+  const jsonBody = JSON.stringify(payload);
+  const buildUrlEncodedPayload = (payload: ProfilePayload) => {
+    const formData = new URLSearchParams();
+    Object.entries(payload).forEach(([key, value]) => {
+      if (value !== undefined && value !== null) {
+        formData.append(key, String(value));
+      }
+    });
+    formData.append("_method", "PATCH");
+    return formData;
+  };
+
+  const tryRequest = async (method: string, requestBody: BodyInit) =>
+    await fetch(url, {
+      method,
+      headers,
+      body: requestBody,
+    });
+
+  let response = await tryRequest("PATCH", jsonBody);
+
+  if (response.status === 405) {
+    response = await tryRequest("PUT", jsonBody);
+  }
+
+  if (response.status === 405) {
+    response = await fetch(url, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/x-www-form-urlencoded",
+        Authorization: `Bearer ${token}`,
+      },
+      body: buildUrlEncodedPayload(payload),
+    });
+  }
+
+  if (!response.ok) {
+    const result = await parseApiResponse(response);
+    throw new Error(
+      typeof result === "string"
+        ? `Gagal menyimpan profil (${response.status}): ${result}`
+        : `Gagal menyimpan profil (${response.status})`,
+    );
+  }
+
+  return parseApiResponse(response);
+};
+
 export default function UserInfoCard() {
   const { isOpen, openModal, closeModal } = useModal();
   const [name, setName] = useState("");
   const [role, setRole] = useState("");
   const [email, setEmail] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [bio, setBio] = useState("");
+  const [facebook, setFacebook] = useState("");
+  const [xLink, setXLink] = useState("");
+  const [linkedin, setLinkedin] = useState("");
+  const [instagram, setInstagram] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+
   useEffect(() => {
-    fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/profile`, {
+    const token = localStorage.getItem("token");
+    if (!token) return;
+
+    fetch(`${getApiUrl()}/api/profile`, {
       headers: {
-        Authorization: `Bearer ${localStorage.getItem("token")}`,
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
       },
     })
-      .then((res) => res.json())
+      .then((res) => {
+        if (!res.ok) throw new Error("Gagal memuat profil.");
+        return res.json();
+      })
       .then((data) => {
-        setName(data.name);
-        setRole(data.role);
-        setEmail(data.email);
-      });
+        setName(data.name || "");
+        setRole(data.role || "");
+        setEmail(data.email || "");
+        const [first, ...rest] = (data.name || "").split(" ");
+        setFirstName(first || "");
+        setLastName(rest.join(" ") || "");
+        setPhone(data.phone || "");
+        setBio(data.bio || "");
+        setFacebook(data.social?.facebook || "");
+        setXLink(data.social?.x || "");
+        setLinkedin(data.social?.linkedin || "");
+        setInstagram(data.social?.instagram || "");
+      })
+      .catch((err) => console.error(err));
   }, []);
-  const handleSave = () => {
-    // Handle save logic here
-    console.log("Saving changes...");
-    closeModal();
+
+  const handleSave = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setIsSaving(true);
+
+    try {
+      const payload: ProfilePayload = {
+        name: `${firstName} ${lastName}`.trim(),
+        email,
+        role,
+        phone,
+        bio,
+        social: {
+          facebook,
+          x: xLink,
+          linkedin,
+          instagram,
+        },
+      };
+
+      const updated = await updateProfile(payload);
+      const updatedName = updated.name || payload.name || "";
+      setName(updatedName);
+      setEmail(updated.email || payload.email || "");
+      setRole(updated.role || payload.role || "");
+      const [first, ...rest] = updatedName.split(" ");
+      setFirstName(first || "");
+      setLastName(rest.join(" ") || "");
+
+      alert("Profil berhasil disimpan.");
+      closeModal();
+    } catch (error) {
+      console.error(error);
+      alert(
+        error instanceof Error
+          ? error.message
+          : "Terjadi kesalahan saat menyimpan profil.",
+      );
+    } finally {
+      setIsSaving(false);
+    }
   };
+
   return (
     <div className="rounded-2xl border border-gray-200 p-5 lg:p-6 dark:border-gray-800">
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
@@ -100,7 +255,7 @@ export default function UserInfoCard() {
               Update your details to keep your profile up-to-date.
             </p>
           </div>
-          <form className="flex flex-col">
+          <form className="flex flex-col" onSubmit={handleSave}>
             <div className="custom-scrollbar h-[450px] overflow-y-auto px-2 pb-3">
               <div>
                 <h5 className="mb-5 text-lg font-medium text-gray-800 lg:mb-6 dark:text-white/90">
@@ -112,20 +267,26 @@ export default function UserInfoCard() {
                     <Label>Facebook</Label>
                     <Input
                       type="text"
-                      defaultValue="https://www.facebook.com/PimjoHQ"
+                      value={facebook}
+                      onChange={(e) => setFacebook(e.target.value)}
                     />
                   </div>
 
                   <div>
                     <Label>X.com</Label>
-                    <Input type="text" defaultValue="https://x.com/PimjoHQ" />
+                    <Input
+                      type="text"
+                      value={xLink}
+                      onChange={(e) => setXLink(e.target.value)}
+                    />
                   </div>
 
                   <div>
                     <Label>Linkedin</Label>
                     <Input
                       type="text"
-                      defaultValue="https://www.linkedin.com/company/pimjo"
+                      value={linkedin}
+                      onChange={(e) => setLinkedin(e.target.value)}
                     />
                   </div>
 
@@ -133,7 +294,8 @@ export default function UserInfoCard() {
                     <Label>Instagram</Label>
                     <Input
                       type="text"
-                      defaultValue="https://instagram.com/PimjoHQ"
+                      value={instagram}
+                      onChange={(e) => setInstagram(e.target.value)}
                     />
                   </div>
                 </div>
@@ -146,37 +308,57 @@ export default function UserInfoCard() {
                 <div className="grid grid-cols-1 gap-x-6 gap-y-5 lg:grid-cols-2">
                   <div className="col-span-2 lg:col-span-1">
                     <Label>First Name</Label>
-                    <Input type="text" defaultValue="Musharof" />
+                    <Input
+                      type="text"
+                      value={firstName}
+                      onChange={(e) => setFirstName(e.target.value)}
+                    />
                   </div>
 
                   <div className="col-span-2 lg:col-span-1">
                     <Label>Last Name</Label>
-                    <Input type="text" defaultValue="Chowdhury" />
+                    <Input
+                      type="text"
+                      value={lastName}
+                      onChange={(e) => setLastName(e.target.value)}
+                    />
                   </div>
 
                   <div className="col-span-2 lg:col-span-1">
                     <Label>Email Address</Label>
-                    <Input type="text" defaultValue="randomuser@pimjo.com" />
+                    <Input
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                    />
                   </div>
 
                   <div className="col-span-2 lg:col-span-1">
                     <Label>Phone</Label>
-                    <Input type="text" defaultValue="+09 363 398 46" />
+                    <Input
+                      type="text"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                    />
                   </div>
 
                   <div className="col-span-2">
                     <Label>Bio</Label>
-                    <Input type="text" defaultValue="Team Manager" />
+                    <Input
+                      type="text"
+                      value={bio}
+                      onChange={(e) => setBio(e.target.value)}
+                    />
                   </div>
                 </div>
               </div>
             </div>
             <div className="mt-6 flex items-center gap-3 px-2 lg:justify-end">
-              <Button size="sm" variant="outline" onClick={closeModal}>
+              <Button size="sm" variant="outline" type="button" onClick={closeModal}>
                 Close
               </Button>
-              <Button size="sm" onClick={handleSave}>
-                Save Changes
+              <Button size="sm" type="submit" disabled={isSaving}>
+                {isSaving ? "Saving..." : "Save Changes"}
               </Button>
             </div>
           </form>

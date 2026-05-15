@@ -7,34 +7,162 @@ import Input from "../form/input/InputField";
 import Label from "../form/Label";
 import { UserCircleIcon } from "@/icons";
 
+interface ProfilePayload {
+  name?: string;
+  email?: string;
+  role?: string;
+}
+
+const getApiUrl = () => {
+  const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+  if (!apiUrl) throw new Error("NEXT_PUBLIC_API_URL belum diatur");
+  return apiUrl;
+};
+
+const parseApiResponse = async (response: Response) => {
+  const contentType = response.headers.get("content-type") || "";
+  if (contentType.includes("application/json")) {
+    return response.json();
+  }
+  const text = await response.text();
+  const stripped = text.replace(/<[^>]*>/g, " ").trim();
+  return stripped || response.statusText;
+};
+
+const updateProfile = async (payload: ProfilePayload) => {
+  const token = localStorage.getItem("token");
+  if (!token) throw new Error("Token tidak ditemukan.");
+
+  const url = `${getApiUrl()}/api/profile`;
+  const headers = {
+    Accept: "application/json",
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${token}`,
+  };
+
+  const jsonBody = JSON.stringify(payload);
+  const buildUrlEncodedPayload = (payload: ProfilePayload) => {
+    const formData = new URLSearchParams();
+    Object.entries(payload).forEach(([key, value]) => {
+      if (value !== undefined && value !== null) {
+        formData.append(key, String(value));
+      }
+    });
+    formData.append("_method", "PATCH");
+    return formData;
+  };
+
+  const tryRequest = async (method: string, requestBody: BodyInit) =>
+    await fetch(url, {
+      method,
+      headers,
+      body: requestBody,
+    });
+
+  let response = await tryRequest("PATCH", jsonBody);
+
+  if (response.status === 405) {
+    response = await tryRequest("PUT", jsonBody);
+  }
+
+  if (response.status === 405) {
+    response = await fetch(url, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/x-www-form-urlencoded",
+        Authorization: `Bearer ${token}`,
+      },
+      body: buildUrlEncodedPayload(payload),
+    });
+  }
+
+  if (!response.ok) {
+    const result = await parseApiResponse(response);
+    throw new Error(
+      typeof result === "string"
+        ? `Gagal menyimpan profil (${response.status}): ${result}`
+        : `Gagal menyimpan profil (${response.status})`,
+    );
+  }
+
+  return parseApiResponse(response);
+};
+
 export default function UserMetaCard() {
   const [nama, setNama] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("");
+  const [editName, setEditName] = useState("");
+  const [editEmail, setEditEmail] = useState("");
+  const [editRole, setEditRole] = useState("");
+  const [facebook, setFacebook] = useState("");
+  const [xLink, setXLink] = useState("");
+  const [linkedin, setLinkedin] = useState("");
+  const [instagram, setInstagram] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
   const { isOpen, openModal, closeModal } = useModal();
-  const handleSave = () => {
-    // Handle save logic here
-    console.log("Saving changes...");
-    closeModal();
-  };
 
-  // fetch data profile
   useEffect(() => {
-    fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/profile`, {
+    const token = localStorage.getItem("token");
+    if (!token) return;
+
+    fetch(`${getApiUrl()}/api/profile`, {
       method: "GET",
       headers: {
+        Accept: "application/json",
         "Content-Type": "application/json",
-        Authorization: `Bearer ${localStorage.getItem("token")}`,
+        Authorization: `Bearer ${token}`,
       },
     })
-      .then((res) => res.json())
+      .then((res) => {
+        if (!res.ok) throw new Error("Gagal memuat profil.");
+        return res.json();
+      })
       .then((data) => {
-        setNama(data.name);
-        setEmail(data.email);
-        setRole(data.role);
+        setNama(data.name || "");
+        setEmail(data.email || "");
+        setRole(data.role || "");
+        setEditName(data.name || "");
+        setEditEmail(data.email || "");
+        setEditRole(data.role || "");
       })
       .catch((err) => console.error(err));
-  });
+  }, []);
+
+  const handleSave = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setIsSaving(true);
+
+    try {
+      const payload: ProfilePayload = {
+        name: editName,
+        email: editEmail,
+        role: editRole,
+      };
+
+      const updated = await updateProfile(payload);
+      setNama(updated.name || payload.name || "");
+      setEmail(updated.email || payload.email || "");
+      setRole(updated.role || payload.role || "");
+      setEditName(updated.name || payload.name || "");
+      setEditEmail(updated.email || payload.email || "");
+      setEditRole(updated.role || payload.role || "");
+
+      alert("Profil berhasil disimpan.");
+      closeModal();
+    } catch (error) {
+      console.error(error);
+      alert(
+        error instanceof Error
+          ? error.message
+          : "Terjadi kesalahan saat menyimpan profil.",
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   return (
     <>
       <div className="rounded-2xl border border-gray-200 p-5 lg:p-6 dark:border-gray-800">
@@ -89,7 +217,7 @@ export default function UserMetaCard() {
               Update your details to keep your profile up-to-date.
             </p>
           </div>
-          <form className="flex flex-col">
+          <form className="flex flex-col" onSubmit={handleSave}>
             <div className="custom-scrollbar h-[450px] overflow-y-auto px-2 pb-3">
               <div>
                 <h5 className="mb-5 text-lg font-medium text-gray-800 lg:mb-6 dark:text-white/90">
@@ -101,20 +229,26 @@ export default function UserMetaCard() {
                     <Label>Facebook</Label>
                     <Input
                       type="text"
-                      defaultValue="https://www.facebook.com/PimjoHQ"
+                      value={facebook}
+                      onChange={(e) => setFacebook(e.target.value)}
                     />
                   </div>
 
                   <div>
                     <Label>X.com</Label>
-                    <Input type="text" defaultValue="https://x.com/PimjoHQ" />
+                    <Input
+                      type="text"
+                      value={xLink}
+                      onChange={(e) => setXLink(e.target.value)}
+                    />
                   </div>
 
                   <div>
                     <Label>Linkedin</Label>
                     <Input
                       type="text"
-                      defaultValue="https://www.linkedin.com/company/pimjo"
+                      value={linkedin}
+                      onChange={(e) => setLinkedin(e.target.value)}
                     />
                   </div>
 
@@ -122,7 +256,8 @@ export default function UserMetaCard() {
                     <Label>Instagram</Label>
                     <Input
                       type="text"
-                      defaultValue="https://instagram.com/PimjoHQ"
+                      value={instagram}
+                      onChange={(e) => setInstagram(e.target.value)}
                     />
                   </div>
                 </div>
@@ -135,37 +270,39 @@ export default function UserMetaCard() {
                 <div className="grid grid-cols-1 gap-x-6 gap-y-5 lg:grid-cols-2">
                   <div className="col-span-2 lg:col-span-1">
                     <Label>First Name</Label>
-                    <Input type="text" defaultValue="Musharof" />
+                    <Input
+                      type="text"
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                    />
                   </div>
 
                   <div className="col-span-2 lg:col-span-1">
-                    <Label>Last Name</Label>
-                    <Input type="text" defaultValue="Chowdhury" />
+                    <Label>Role</Label>
+                    <Input
+                      type="text"
+                      value={editRole}
+                      onChange={(e) => setEditRole(e.target.value)}
+                    />
                   </div>
 
                   <div className="col-span-2 lg:col-span-1">
                     <Label>Email Address</Label>
-                    <Input type="text" defaultValue="randomuser@pimjo.com" />
-                  </div>
-
-                  <div className="col-span-2 lg:col-span-1">
-                    <Label>Phone</Label>
-                    <Input type="text" defaultValue="+09 363 398 46" />
-                  </div>
-
-                  <div className="col-span-2">
-                    <Label>Bio</Label>
-                    <Input type="text" defaultValue="Team Manager" />
+                    <Input
+                      type="email"
+                      value={editEmail}
+                      onChange={(e) => setEditEmail(e.target.value)}
+                    />
                   </div>
                 </div>
               </div>
             </div>
             <div className="mt-6 flex items-center gap-3 px-2 lg:justify-end">
-              <Button size="sm" variant="outline" onClick={closeModal}>
+              <Button size="sm" variant="outline" type="button" onClick={closeModal}>
                 Close
               </Button>
-              <Button size="sm" onClick={handleSave}>
-                Save Changes
+              <Button size="sm" type="submit" disabled={isSaving}>
+                {isSaving ? "Saving..." : "Save Changes"}
               </Button>
             </div>
           </form>
