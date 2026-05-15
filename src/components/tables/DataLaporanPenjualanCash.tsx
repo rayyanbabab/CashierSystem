@@ -1,0 +1,398 @@
+"use client";
+import React, { useState, useEffect } from "react";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHeader,
+  TableRow,
+} from "../ui/table";
+import { InfoIcon } from "@/icons";
+import Image from "next/image";
+import clsx from "clsx";
+import Swal from "sweetalert2";
+import withReactContent from "sweetalert2-react-content";
+import Input from "../form/input/InputField";
+import Button from "../ui/button/Button";
+import * as XLSX from "xlsx";
+
+const MySwal = withReactContent(Swal);
+
+interface Order {
+  id: number;
+  kode_pembelian: string;
+  tanggal: string;
+  total_harga: string;
+  total_bayar: string;
+  items: {
+    id: number;
+    kode_produk: string;
+    qty: number;
+    diskon: number;
+    produk: {
+      nama_produk: string;
+    };
+  }[];
+}
+
+// modal detail barang yang di beli
+const handleProduk = (order: Order) => {
+  console.log("data = ", order);
+
+  MySwal.fire({
+    background: "#23272a",
+    color: "#fff",
+    backdrop: "rgba(0, 0, 0, 0.5)",
+    theme: "dark",
+    html: (
+      <div className="flex w-full flex-col">
+        <div className="mb-5 flex flex-col items-start gap-y-1">
+          <h1 className="text-3xl">Detail Penjualan Cash</h1>
+          <p>Informasi detail produk yang dibeli</p>
+        </div>
+        {order.items.map((item) => (
+          <section
+            key={item.id}
+            className="mb-5 flex w-full flex-col gap-y-1 rounded-2xl bg-black/50 p-5"
+          >
+            <div className="mb-5 flex border-b border-b-gray-600 py-4">
+              <h1 className="text-2xl">{item.produk.nama_produk}</h1>
+            </div>
+            <div className="mb-3 flex w-full items-center justify-between">
+              <h2>Kode Produk</h2>
+              <p>{item.kode_produk}</p>
+            </div>
+            <div className="mb-3 flex w-full items-center justify-between">
+              <h2>Nama Produk</h2>
+              <p>{item.produk.nama_produk}</p>
+            </div>
+            <div className="mb-3 flex w-full items-center justify-between">
+              <h2>Diskon</h2>
+              <p>{item?.diskon ? item.diskon : 0}%</p>
+            </div>
+            <div className="mb-3 flex w-full items-center justify-between">
+              <h2>Qty</h2>
+              <p>{item.qty}</p>
+            </div>
+          </section>
+        ))}
+      </div>
+    ),
+    showCloseButton: true,
+  });
+};
+
+// modal detail barang yang di beli
+
+export default function DataLaporanPenjualanCash() {
+  const [data, setData] = useState<Order[]>([]);
+  const [fullData, setFullData] = useState<Order[]>([]); // state ini untuk menyimpan data full untuk patokan search data
+  const [searchText, setSearchText] = useState(""); // State untuk menyimpan teks pencarian
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 10;
+  const MaxVisiblePages = 5; // Batas maksimal tombol yang ingin ditampilkan (misalnya 5)
+
+  // fetch data penjualan cash
+  useEffect(() => {
+    const token = localStorage.getItem("token");
+    fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/pembelian-tunai`, {
+      method: "GET",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+    })
+      .then((response) => response.json())
+      .then((data) => {
+        setData(data);
+        setFullData(data);
+      })
+      .catch((error) => console.error("Error fetching data:", error));
+  }, []);
+
+  // Format Rupiah function
+  function formatRupiah(value: string | number) {
+    const numberString = value.toString().replace(/\D/g, "");
+    return numberString.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  }
+  // Format Rupiah function
+
+  // --- Pagination logic ---
+  const indexOfLastItem = currentPage * itemsPerPage;
+  const indexOfFirstItem = indexOfLastItem - itemsPerPage;
+  const currentItems = data.slice(indexOfFirstItem, indexOfLastItem);
+  const totalPages = Math.ceil(data.length / itemsPerPage);
+
+  // FUNGSI BARU: Menghitung rentang halaman yang akan ditampilkan
+  const getPaginationRange = () => {
+    // Tentukan jumlah tombol yang harus ditampilkan di sekitar halaman saat ini
+    const half = Math.floor(MaxVisiblePages / 2);
+    let startPage = Math.max(1, currentPage - half);
+    let endPage = Math.min(totalPages, currentPage + half);
+
+    // Jika jumlah halaman kurang dari MaxVisiblePages, tampilkan semua
+    if (totalPages <= MaxVisiblePages) {
+      startPage = 1;
+      endPage = totalPages;
+    }
+    // Jika di awal dan kekurangan tombol di kanan, geser ke kanan
+    else if (currentPage <= half) {
+      startPage = 1;
+      endPage = MaxVisiblePages;
+    }
+    // Jika di akhir dan kekurangan tombol di kiri, geser ke kiri
+    else if (currentPage + half >= totalPages) {
+      startPage = totalPages - MaxVisiblePages + 1;
+      endPage = totalPages;
+    }
+
+    // Buat array dari rentang halaman (misalnya [3, 4, 5, 6, 7])
+    const range = [];
+    for (let i = startPage; i <= endPage; i++) {
+      range.push(i);
+    }
+    return range;
+  };
+
+  const pageRange = getPaginationRange();
+  // --- Pagination logic ---
+
+  // Fungsi untuk melakukan pencarian
+  const handleSearch = (e: React.FormEvent) => {
+    // matikan fungsi form submit denhgan e.preventDefault();
+    e.preventDefault();
+    setCurrentPage(1);
+    if (searchText == "") {
+      setData(fullData);
+    } else {
+      const filteredData = fullData.filter((item) => {
+        return (
+          item.kode_pembelian
+            .toLowerCase()
+            .includes(searchText.toLowerCase()) ||
+          item.tanggal.toLowerCase().includes(searchText.toLowerCase()) ||
+          String(item.total_harga)
+            .toLowerCase()
+            .includes(searchText.toLowerCase()) ||
+          String(item.total_bayar)
+            .toLowerCase()
+            .includes(searchText.toLowerCase()) ||
+          item.items.some((item) =>
+            item.produk.nama_produk
+              .toLowerCase()
+              .includes(searchText.toLowerCase()),
+          )
+        );
+      });
+      setData(filteredData);
+    }
+    console.log("search: ", searchText);
+  };
+  // Fungsi untuk melakukan pencarian
+
+  // Membuat fungsi export data
+  // 1. Membuat const pada headers
+  const headers = [
+    { label: "No.", key: "no" },
+    { label: "Kode Pembelian", key: "kode_pembelian" },
+    { label: "Tanggal", key: "tanggal" },
+    { label: "Total Harga", key: "total_harga" },
+    { label: "Total Bayar", key: "total_bayar" },
+  ];
+
+  // 2. Membuat fungsi export data
+  const dataUntukEkspor = data.map((order, index) => {
+    return {
+      // 3. Masukkan data ke dalam array
+      no: index + 1,
+      kode_pembelian: order.kode_pembelian,
+      tanggal: order.tanggal,
+      total_harga: order.total_harga,
+      total_bayar: order?.total_bayar
+        ? order.total_bayar
+        : "Total bayar tidak ditemukan",
+    };
+  });
+
+  // 4. sekarang membuat export untuk Excel
+  const exportToExcel = () => {
+    // Siapkan data dalam format array of arrays
+    // Baris pertama adalah header
+    const dataWithHeaders = [
+      headers.map((h) => h.label),
+      ...dataUntukEkspor.map((item) => Object.values(item)),
+    ];
+
+    // Buat worksheet dari data
+    const ws = XLSX.utils.aoa_to_sheet(dataWithHeaders);
+
+    // Atur lebar kolom untuk memberikan "padding"
+    const wscols = [
+      // Kolom A: Nomer
+      { wch: 4 }, // Lebar 4 karakter
+      // Kolom A: Kode Pembelian (label, tanggal, dll.)
+      { wch: 20 }, // Lebar 20 karakter
+      // Kolom B: Tanggal
+      { wch: 15 }, // Lebar 15 karakter
+      // Kolom C: Total Harga
+      { wch: 15 }, // Lebar 20 karakter
+      // Kolom D: Total Bayar
+      { wch: 15 }, // Lebar 20 karakter
+    ];
+
+    ws["!cols"] = wscols;
+
+    // Buat workbook dan tambahkan worksheet
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Data Penjualan");
+
+    // Simpan file
+    XLSX.writeFile(wb, "data-penjualan-cash.xlsx");
+  };
+  // Membuat fungsi export data
+
+  return (
+    <div className="flex flex-col">
+      <div className="mb-5 flex justify-between">
+        <form onSubmit={handleSearch}>
+          <div className="flex gap-x-2">
+            <Input
+              placeholder="Cari Data"
+              className="w-[40%]"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+            ></Input>
+            <Button size="sm" type="submit">
+              Cari
+            </Button>
+          </div>
+        </form>
+        <div className="flex gap-x-2">
+          {/* Tombol Export */}
+          <Button size="sm" onClick={exportToExcel}>
+            Export Excel
+          </Button>
+        </div>
+      </div>
+      <div className="overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-white/[0.05] dark:bg-white/[0.03]">
+        <div className="max-w-full overflow-x-auto">
+          <div className="min-w-[800px]">
+            <Table id="tabel-data-penjualan-cash">
+              {/* Table Header */}
+              <TableHeader className="border-b border-gray-100 dark:border-white/[0.05]">
+                <TableRow>
+                  <TableCell
+                    isHeader
+                    className="text-theme-xs px-5 py-3 text-start font-medium text-gray-500 dark:text-gray-400"
+                  >
+                    Kode Pembelian
+                  </TableCell>
+                  <TableCell
+                    isHeader
+                    className="text-theme-xs px-5 py-3 text-start font-medium text-gray-500 dark:text-gray-400"
+                  >
+                    Tanggal
+                  </TableCell>
+                  <TableCell
+                    isHeader
+                    className="text-theme-xs px-5 py-3 text-start font-medium text-gray-500 dark:text-gray-400"
+                  >
+                    Total Harga
+                  </TableCell>
+                  <TableCell
+                    isHeader
+                    className="text-theme-xs px-5 py-3 text-start font-medium text-gray-500 dark:text-gray-400"
+                  >
+                    Total Bayar
+                  </TableCell>
+                  <TableCell
+                    isHeader
+                    className="text-theme-xs px-5 py-3 text-start font-medium text-gray-500 dark:text-gray-400"
+                  >
+                    Action
+                  </TableCell>
+                </TableRow>
+              </TableHeader>
+
+              {/* Table Body */}
+              <TableBody className="divide-y divide-gray-100 dark:divide-white/[0.05]">
+                {currentItems.map((order) => (
+                  <TableRow key={order.id}>
+                    <TableCell className="text-theme-sm px-4 py-3 text-start text-gray-500 dark:text-gray-400">
+                      {order.kode_pembelian}
+                    </TableCell>
+                    <TableCell className="text-theme-sm px-4 py-3 text-start text-gray-500 dark:text-gray-400">
+                      {order.tanggal}
+                    </TableCell>
+                    <TableCell className="text-theme-sm px-4 py-3 text-start text-gray-500 dark:text-gray-400">
+                      Rp. {formatRupiah(order.total_harga)}
+                    </TableCell>
+                    <TableCell className="text-theme-sm px-4 py-3 text-start text-gray-500 dark:text-gray-400">
+                      {order.total_bayar == null
+                        ? "total bayar tidak ditemukan"
+                        : `Rp. ${formatRupiah(order.total_bayar)}`}
+                    </TableCell>
+                    <div className="mt-3 pl-6">
+                      <button
+                        onClick={() => handleProduk(order)}
+                        className={"text-brand-500 scale-[85%] cursor-pointer"}
+                      >
+                        <InfoIcon />
+                      </button>
+                    </div>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </div>
+      </div>
+      <div className="dark:bg-brand-500 mt-5 flex cursor-none items-center self-center rounded-xl bg-white text-black dark:text-white">
+        <button
+          className="flex h-10 w-12 cursor-pointer items-center justify-center disabled:opacity-50"
+          onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
+          disabled={currentPage === 1}
+        >
+          <Image
+            src={"/assets/__.png"}
+            alt="arrow left"
+            width={50}
+            height={50}
+            className="w-3"
+          ></Image>
+        </button>
+        {pageRange.map(
+          (
+            pageNumber, // Ganti dengan array pageRange
+          ) => (
+            <button
+              key={pageNumber} // Gunakan pageNumber sebagai key
+              className={clsx(
+                "flex h-10 w-10 cursor-pointer items-center justify-center border border-white/15",
+                currentPage === pageNumber ? "bg-blue-500 text-white" : "", // Bandingkan dengan pageNumber
+              )}
+              onClick={() => setCurrentPage(pageNumber)}
+            >
+              <p>{pageNumber}</p>
+            </button>
+          ),
+        )}
+        <button
+          className="flex h-10 w-12 cursor-pointer items-center justify-center disabled:opacity-50"
+          onClick={() =>
+            setCurrentPage((prev) => Math.min(prev + 1, totalPages))
+          }
+          disabled={currentPage === totalPages}
+        >
+          <Image
+            src={"/assets/__.png"}
+            alt="arrow left"
+            width={50}
+            height={50}
+            className="w-3 rotate-180"
+          ></Image>
+        </button>
+      </div>
+    </div>
+  );
+}

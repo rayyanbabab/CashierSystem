@@ -1,0 +1,170 @@
+"use client";
+import { ApexOptions } from "apexcharts";
+import dynamic from "next/dynamic";
+import { useState, useEffect } from "react";
+
+interface Order {
+  grafik: {
+    tanggal: string;
+    total_harga: number;
+  }[];
+}
+
+// Dynamically import the ReactApexChart component
+const ReactApexChart = dynamic(() => import("react-apexcharts"), {
+  ssr: false,
+});
+
+export default function MonthlySalesChart() {
+  const [tanggalAwal, setTanggalAwal] = useState("");
+  const [tanggalAkhir, setTanggalAkhir] = useState("");
+  const [data, setData] = useState<Order["grafik"]>([]);
+  // ambil tanggal awal dan tanggal akhir untuk pertama kali
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const awal = params.get("tanggal_awal");
+    const akhir = params.get("tanggal_akhir");
+    if (awal) setTanggalAwal(awal);
+    if (akhir) setTanggalAkhir(akhir);
+  }, []);
+
+  // fetch api dashboard jika tanggal awal dan tanggal akhir ada
+  useEffect(() => {
+    const token = localStorage.getItem("token");
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+    if (!token || !apiUrl || !tanggalAwal || !tanggalAkhir) return;
+
+    const controller = new AbortController();
+    fetch(
+      `${apiUrl}/api/laba-rugi?tanggal_awal=${tanggalAwal}&tanggal_akhir=${tanggalAkhir}`,
+      {
+        method: "GET",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        signal: controller.signal,
+      },
+    )
+      .then((response) => response.json())
+      .then((data) => {
+        setData(data.grafik);
+      })
+      .catch((error) => {
+        if (error.name !== "AbortError") {
+          console.error("Error fetching data:", error);
+        }
+      });
+
+    return () => controller.abort();
+  }, [tanggalAwal, tanggalAkhir]);
+
+  // Mengelompokkan data berdasarkan tanggal menggunakan reduce
+  const groupedData = data.reduce(
+    (acc, item) => {
+      const { tanggal, total_harga } = item;
+      const existingItem = acc.find((i) => i.tanggal === tanggal);
+      if (existingItem) {
+        existingItem.total_harga += total_harga;
+      } else {
+        acc.push({ tanggal, total_harga });
+      }
+      return acc;
+    },
+    [] as { tanggal: string; total_harga: number }[],
+  );
+
+  const options: ApexOptions = {
+    colors: ["#465fff"],
+    chart: {
+      fontFamily: "Outfit, sans-serif",
+      type: "bar",
+      height: 180,
+      toolbar: {
+        show: false,
+      },
+    },
+    plotOptions: {
+      bar: {
+        horizontal: false,
+        columnWidth: "39%",
+        borderRadius: 5,
+        borderRadiusApplication: "end",
+      },
+    },
+    dataLabels: {
+      enabled: false,
+    },
+    stroke: {
+      show: true,
+      width: 4,
+      colors: ["transparent"],
+    },
+    xaxis: {
+      categories: groupedData.map((item) => item.tanggal),
+      axisBorder: {
+        show: false,
+      },
+      axisTicks: {
+        show: false,
+      },
+    },
+    legend: {
+      show: true,
+      position: "top",
+      horizontalAlign: "left",
+      fontFamily: "Outfit",
+    },
+    yaxis: {
+      title: {
+        text: undefined,
+      },
+    },
+    grid: {
+      yaxis: {
+        lines: {
+          show: true,
+        },
+      },
+    },
+    fill: {
+      opacity: 1,
+    },
+
+    tooltip: {
+      x: {
+        show: false,
+      },
+      y: {
+        formatter: (val: number) => `${val}`,
+      },
+    },
+  };
+
+  const series = [
+    {
+      name: "Total Penjualan",
+      data: groupedData.map((item) => item.total_harga),
+    },
+  ];
+  return (
+    <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white px-5 pt-5 sm:px-6 sm:pt-6 dark:border-gray-800 dark:bg-white/[0.03]">
+      <div className="flex items-center justify-between">
+        <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">
+          Grafik Penjualan Cash
+        </h3>
+      </div>
+
+      <div className="custom-scrollbar max-w-full overflow-x-auto">
+        <div className="-ml-5 min-w-[650px] pl-2 xl:min-w-full">
+          <ReactApexChart
+            options={options}
+            series={series}
+            type="bar"
+            height={180}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
