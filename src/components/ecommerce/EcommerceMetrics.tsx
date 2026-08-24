@@ -82,8 +82,13 @@ export const EcommerceMetrics = () => {
 
   // format rupiah
   function formatRupiah(value: string | number) {
-    const numberString = value.toString().replace(/\D/g, "");
-    return numberString.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+    if (value === "" || value === null || value === undefined) return "0";
+    const num = Number(value);
+    if (isNaN(num)) return "0";
+    const isNegative = num < 0;
+    const numberString = Math.abs(Math.round(num)).toString();
+    const formatted = numberString.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+    return isNegative ? `-${formatted}` : formatted;
   }
 
   return role === "admin" ? (
