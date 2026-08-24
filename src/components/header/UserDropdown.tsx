@@ -13,18 +13,16 @@ export default function UserDropdown() {
   const { logout } = useAuth();
 
   useEffect(() => {
+    const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "";
     const fetchUserData = async () => {
       const token = localStorage.getItem("token");
       if (!token) return;
       try {
-        const response = await fetch(
-          `${process.env.NEXT_PUBLIC_API_URL}/api/profile`,
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
+        const response = await fetch(`${apiBaseUrl}/api/profile`, {
+          headers: {
+            Authorization: `Bearer ${token}`,
           },
-        );
+        });
         if (response.status === 200 || response.status === 201) {
           const data = await response.json();
           setName(data.name);

@@ -30,9 +30,13 @@ const AuthContext = createContext<AuthContextType>({
   logout: () => {},
 });
 
+const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "";
+const buildApiUrl = (path: string) =>
+  `${apiBaseUrl}${path.startsWith("/") ? path : `/${path}`}`;
+
 // Provider komponen yang membungkus seluruh aplikasi
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const url = `${process.env.NEXT_PUBLIC_API_URL}/api/`;
+
   const [token, setToken] = useState<string | null>(null); // State menyimpan token
   const router = useRouter(); // Hook navigasi
   const pathname = usePathname();
@@ -65,15 +69,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       try {
         // 3. Tambahkan Authorization header ke permintaan fetch
-        const response = await fetch(
-          `${process.env.NEXT_PUBLIC_API_URL}/api/profile`,
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-              "Content-Type": "application/json",
-            },
+        const response = await fetch(buildApiUrl("/api/profile"), {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
           },
-        );
+        });
         // Tangani jika respons tidak ok (misal 401 Unauthorized)
         if (response.status == 201 || response.status == 200) {
           console.log("Data berhasil terautentikasi");
@@ -103,7 +104,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Fungsi login: kirim email/password ke API, simpan token, redirect
   const login = async (email: string, password: string) => {
-    const res = await fetch(`${url}login`, {
+    const res = await fetch(buildApiUrl("/api/login"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password }),
@@ -129,7 +130,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     password: string,
     role: string,
   ) => {
-    const res = await fetch(`${url}register`, {
+    const res = await fetch(buildApiUrl("/api/register"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name, email, password, role }),
@@ -145,7 +146,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Fungsi logout: hapus token dan redirect ke halaman login
   const logout = async () => {
-    const res = await fetch(`${url}logout`, {
+    const res = await fetch(buildApiUrl("/api/logout"), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

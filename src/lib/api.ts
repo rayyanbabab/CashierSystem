@@ -7,16 +7,21 @@ export function getAuthHeaders(): HeadersInit {
   };
 }
 
+export const getApiBaseUrl = (): string =>
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "";
+
+export const resolveApiUrl = (path: string): string => {
+  const base = getApiBaseUrl();
+  return `${base}${path.startsWith("/") ? path : `/${path}`}`;
+};
+
 export async function apiFetch<T = unknown>(
   path: string,
   options: RequestInit = {},
 ): Promise<{ ok: boolean; status: number; data: T }> {
-  const base = process.env.NEXT_PUBLIC_API_URL;
-  if (!base) {
-    throw new Error("NEXT_PUBLIC_API_URL belum diatur");
-  }
+  const requestUrl = resolveApiUrl(path);
 
-  const response = await fetch(`${base}${path}`, {
+  const response = await fetch(requestUrl, {
     ...options,
     headers: {
       ...getAuthHeaders(),

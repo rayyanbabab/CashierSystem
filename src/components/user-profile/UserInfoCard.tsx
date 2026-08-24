@@ -20,11 +20,8 @@ interface ProfilePayload {
   };
 }
 
-const getApiUrl = () => {
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL;
-  if (!apiUrl) throw new Error("NEXT_PUBLIC_API_URL belum diatur");
-  return apiUrl;
-};
+const getApiUrl = () =>
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "";
 
 const parseApiResponse = async (response: Response) => {
   const contentType = response.headers.get("content-type") || "";
